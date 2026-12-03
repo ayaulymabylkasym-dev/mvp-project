@@ -90,6 +90,14 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://nginx:8080
+    depends_on:
+      nginx:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   primary_data:

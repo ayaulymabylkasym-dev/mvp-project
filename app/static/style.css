@@ -120,3 +120,10 @@ td.actions form{display:inline}
   .hero{padding:32px 20px}
   .hero h1{font-size:1.8rem}
 }
+
+.panel{overflow-wrap:anywhere}
+
+.row3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:760px){.row3{grid-template-columns:1fr}}
+
+.eyebrow{margin:0 0 6px;font-weight:700;font-size:.85rem;letter-spacing:.08em;text-transform:uppercase;opacity:.9}

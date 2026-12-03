@@ -793,6 +793,128 @@ def admin_survey_delete(sid):
                            action=url_for("admin_survey_delete", sid=sid),
                            back=url_for("admin_surveys"))
 
+# ---------------------------------------------------------------- жоба паспорты (Лаб 13)
+
+DECISIONS = {
+    "build": "Build: жобаны жалғастырамыз",
+    "pivot": "Pivot: бағытты өзгертеміз",
+    "stop": "Stop: жобаны тоқтатамыз",
+}
+COMPETITOR_ROWS = 3
+URL_RE = re.compile(r"https?://\S+")
+YEAR_RE = re.compile(r"\b20[12]\d\b")
+PROJECT_COLS = ("project_name, slogan, problem_solution, target_audience, market_analysis, "
+                "competitors, tam_usd, sam_usd, som_usd, sizing_notes, mvp_decision, "
+                "mvp_metric, mvp_conclusion, updated_at, "
+                "(SELECT full_name FROM users u WHERE u.id = updated_by) AS updated_by_name")
+
+
+def parse_project(form):
+    f = {k: form.get(k, "").replace("\r\n", "\n").strip() for k in (
+        "project_name", "slogan", "problem_solution", "target_audience", "market_analysis",
+        "tam_usd", "sam_usd", "som_usd", "sizing_notes", "mvp_decision", "mvp_metric",
+        "mvp_conclusion")}
+    f["competitors"] = [
+        {k: form.get(f"comp_{k}_{i}", "").replace("\r\n", "\n").strip()
+         for k in ("name", "features", "price", "access", "pros", "cons")}
+        for i in range(1, COMPETITOR_ROWS + 1)
+    ]
+    errors = []
+
+    if not 3 <= len(f["project_name"]) <= 120:
+        errors.append("Жоба атауы 3–120 таңба болуы керек.")
+    if not 5 <= len(f["slogan"]) <= 200:
+        errors.append("Ұран 5–200 таңба болуы керек.")
+    if not 80 <= len(f["problem_solution"]) <= 2000:
+        errors.append("Мәселе және шешім 80–2000 таңба болуы керек.")
+    if not 20 <= len(f["target_audience"]) <= 1000:
+        errors.append("Мақсатты аудитория 20–1000 таңба болуы керек (жасы, рөлі немесе жағдайы).")
+
+    ma = f["market_analysis"]
+    if not 100 <= len(ma) <= 4000:
+        errors.append("Нарық талдауы 100–4000 таңба болуы керек.")
+    elif not URL_RE.search(ma) or not YEAR_RE.search(ma):
+        errors.append("Нарық талдауында дереккөз сілтемесі (http...) және жыл (мысалы, 2025) болуы керек.")
+
+    for i, c in enumerate(f["competitors"], 1):
+        if not all(c.values()):
+            errors.append(f"{i}-бәсекелестің барлық өрісі толтырылуы керек (атауы, функция, баға, "
+                          "қолжетімділік, артықшылық, әлсіздік).")
+        elif any(len(v) > 400 for v in c.values()) or len(c["name"]) < 2:
+            errors.append(f"{i}-бәсекелестің мәтіні тым ұзын немесе атауы тым қысқа.")
+
+    nums = {}
+    for key, label in (("tam_usd", "TAM"), ("sam_usd", "SAM"), ("som_usd", "SOM")):
+        nums[key] = parse_decimal(f[key], Decimal(0), Decimal(10) ** 13, 0) if f[key] else None
+        if nums[key] is None:
+            errors.append(f"{label} мәні теріс емес бүтін сан болуы керек (АҚШ доллары).")
+    if None not in nums.values() and not (nums["tam_usd"] >= nums["sam_usd"] >= nums["som_usd"]):
+        errors.append("TAM ≥ SAM ≥ SOM шарты орындалуы керек.")
+    f["_nums"] = nums
+
+    if not 40 <= len(f["sizing_notes"]) <= 2000 or not YEAR_RE.search(f["sizing_notes"]):
+        errors.append("TAM/SAM/SOM есептеу тәсілі (40–2000 таңба) және дереккөз жылы көрсетілуі керек.")
+
+    if f["mvp_decision"] not in DECISIONS:
+        errors.append("MVP шешімін таңдаңыз: build, pivot немесе stop.")
+    if not 10 <= len(f["mvp_metric"]) <= 300 or not re.search(r"\d", f["mvp_metric"]):
+        errors.append("Келесі итерация метрикасы өлшенетін болуы керек (санмен, мысалы «30 тіркелу»).")
+    if not 60 <= len(f["mvp_conclusion"]) <= 2000:
+        errors.append("MVP қорытындысы 60–2000 таңба болуы керек.")
+    return f, errors
+
+
+def load_project():
+    return W("SELECT " + PROJECT_COLS + " FROM project_profile WHERE id = 1", fetch="one")
+
+
+@app.route("/admin/project", methods=["GET", "POST"])
+@admin_required
+def admin_project():
+    project, form, editing = None, {}, request.args.get("edit") == "1"
+    try:
+        if request.method == "POST":
+            data, errors = parse_project(request.form)
+            if errors:
+                for e in errors:
+                    flash(e, "error")
+                form, editing = data, True
+            else:
+                n = data["_nums"]
+                W("INSERT INTO project_profile (id, project_name, slogan, problem_solution, "
+                  "target_audience, market_analysis, competitors, tam_usd, sam_usd, som_usd, "
+                  "sizing_notes, mvp_decision, mvp_metric, mvp_conclusion, updated_by, updated_at) "
+                  "VALUES (1,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now()) "
+                  "ON CONFLICT (id) DO UPDATE SET project_name=EXCLUDED.project_name, "
+                  "slogan=EXCLUDED.slogan, problem_solution=EXCLUDED.problem_solution, "
+                  "target_audience=EXCLUDED.target_audience, market_analysis=EXCLUDED.market_analysis, "
+                  "competitors=EXCLUDED.competitors, tam_usd=EXCLUDED.tam_usd, sam_usd=EXCLUDED.sam_usd, "
+                  "som_usd=EXCLUDED.som_usd, sizing_notes=EXCLUDED.sizing_notes, "
+                  "mvp_decision=EXCLUDED.mvp_decision, mvp_metric=EXCLUDED.mvp_metric, "
+                  "mvp_conclusion=EXCLUDED.mvp_conclusion, updated_by=EXCLUDED.updated_by, "
+                  "updated_at=now()",
+                  (data["project_name"], data["slogan"], data["problem_solution"],
+                   data["target_audience"], data["market_analysis"],
+                   psycopg2.extras.Json(data["competitors"]),
+                   n["tam_usd"], n["sam_usd"], n["som_usd"], data["sizing_notes"],
+                   data["mvp_decision"], data["mvp_metric"], data["mvp_conclusion"],
+                   session["user_id"]))
+                flash("Жоба паспорты Primary серверінде сақталды.", "success")
+                return redirect(url_for("admin_project"))
+        project = load_project()
+    except psycopg2.errors.UndefinedTable:
+        flash("project_profile кестесі жоқ: migrations/001_project_profile.sql файлын "
+              "Primary серверінде орындаңыз.", "error")
+    except psycopg2.Error:
+        flash("Primary серверіне қосылу мүмкін болмады.", "error")
+
+    values = form or project or {}
+    comps = list(values.get("competitors") or [])
+    comps += [{}] * (COMPETITOR_ROWS - len(comps))
+    return render_template("admin_project.html", project=project, v=values, comps=comps,
+                           editing=editing or project is None, decisions=DECISIONS)
+
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)

@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Жоба паспорты{% endblock %}
+{% block content %}
+<h1>Жоба паспорты</h1>
+{% include "_admin_nav.html" %}
+
+{% if project and not editing %}
+<section class="panel">
+  <h2 style="margin-top:0">{{ project.project_name }}</h2>
+  <p class="muted" style="font-size:1.1rem">{{ project.slogan }}</p>
+  <p class="hint">Соңғы өзгеріс: {{ project.updated_at|dt }}{% if project.updated_by_name %} · {{ project.updated_by_name }}{% endif %} · Primary серверінде сақталған</p>
+  <p><a class="btn btn-ghost btn-sm" href="{{ url_for('admin_project', edit=1) }}">Өңдеу</a></p>
+</section>
+
+<section class="panel">
+  <h2 style="margin-top:0">Мәселе және MVP шешімі</h2>
+  {% for p in project.problem_solution|paragraphs %}<p>{{ p }}</p>{% endfor %}
+  <h3>Мақсатты аудитория</h3>
+  {% for p in project.target_audience|paragraphs %}<p>{{ p }}</p>{% endfor %}
+</section>
+
+<section class="panel">
+  <h2 style="margin-top:0">Нарық талдауы</h2>
+  {% for p in project.market_analysis|paragraphs %}<p>{{ p }}</p>{% endfor %}
+
+  <h3>Нарық көлемі (жылдық, АҚШ доллары)</h3>
+  <div class="grid">
+    <div class="card stat"><b>{{ project.tam_usd|money }}</b>TAM</div>
+    <div class="card stat"><b>{{ project.sam_usd|money }}</b>SAM</div>
+    <div class="card stat"><b>{{ project.som_usd|money }}</b>SOM</div>
+  </div>
+  <p class="hint" style="margin-top:10px">Есептеу тәсілі және дереккөз:</p>
+  {% for p in project.sizing_notes|paragraphs %}<p>{{ p }}</p>{% endfor %}
+
+  <h3>Бәсекелестер</h3>
+  <div class="table-wrap">
+    <table>
+      <tr><th>Атауы</th><th>Функциялар</th><th>Баға</th><th>Қолжетімділік</th><th>Артықшылығы</th><th>Әлсіздігі</th></tr>
+      {% for c in project.competitors %}
+      <tr><td><b>{{ c.name }}</b></td><td>{{ c.features }}</td><td>{{ c.price }}</td>
+          <td>{{ c.access }}</td><td>{{ c.pros }}</td><td>{{ c.cons }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2 style="margin-top:0">MVP қорытындысы</h2>
+  <p><span class="badge admin">{{ decisions[project.mvp_decision] }}</span></p>
+  <p><b>Келесі итерация метрикасы:</b> {{ project.mvp_metric }}</p>
+  {% for p in project.mvp_conclusion|paragraphs %}<p>{{ p }}</p>{% endfor %}
+</section>
+
+{% else %}
+<section class="panel">
+  <form method="post" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+
+    <div>
+      <label for="project_name">Жоба атауы <span class="req">*</span></label>
+      <input id="project_name" name="project_name" type="text" maxlength="120" required value="{{ v.get('project_name', '') }}">
+    </div>
+    <div>
+      <label for="slogan">Қысқа ұран <span class="req">*</span></label>
+      <input id="slogan" name="slogan" type="text" maxlength="200" required value="{{ v.get('slogan', '') }}">
+    </div>
+    <div>
+      <label for="problem_solution">Мәселе және MVP шешімі <span class="req">*</span></label>
+      <textarea id="problem_solution" name="problem_solution" rows="5" required>{{ v.get('problem_solution', '') }}</textarea>
+      <div class="hint">Функциялар тізімі емес: қандай мәселе бар және MVP оны қалай шешеді.</div>
+    </div>
+    <div>
+      <label for="target_audience">Мақсатты аудитория <span class="req">*</span></label>
+      <textarea id="target_audience" name="target_audience" rows="3" required>{{ v.get('target_audience', '') }}</textarea>
+      <div class="hint">Жасы, рөлі немесе жағдайы көрсетілсін.</div>
+    </div>
+    <div>
+      <label for="market_analysis">Нарық талдауы <span class="req">*</span></label>
+      <textarea id="market_analysis" name="market_analysis" rows="7" required>{{ v.get('market_analysis', '') }}</textarea>
+      <div class="hint">Тренд, сұраныс, сауалнама нәтижесі. Дереккөз сілтемесі (https://...) мен жыл міндетті.</div>
+    </div>
+
+    <h3 style="margin-bottom:0">Бәсекелестер (3)</h3>
+    {% for c in comps %}
+    {% set i = loop.index %}
+    <fieldset style="border:1px solid var(--border);border-radius:10px;padding:12px 14px">
+      <legend><b>{{ i }}-бәсекелес</b></legend>
+      <div class="stack">
+        <div class="row">
+          <div><label for="comp_name_{{ i }}">Атауы</label>
+            <input id="comp_name_{{ i }}" name="comp_name_{{ i }}" type="text" maxlength="400" required value="{{ c.get('name', '') }}"></div>
+          <div><label for="comp_price_{{ i }}">Баға</label>
+            <input id="comp_price_{{ i }}" name="comp_price_{{ i }}" type="text" maxlength="400" required value="{{ c.get('price', '') }}"></div>
+        </div>
+        <div class="row">
+          <div><label for="comp_features_{{ i }}">Негізгі функциялар</label>
+            <input id="comp_features_{{ i }}" name="comp_features_{{ i }}" type="text" maxlength="400" required value="{{ c.get('features', '') }}"></div>
+          <div><label for="comp_access_{{ i }}">Қолжетімділік</label>
+            <input id="comp_access_{{ i }}" name="comp_access_{{ i }}" type="text" maxlength="400" required value="{{ c.get('access', '') }}"></div>
+        </div>
+        <div class="row">
+          <div><label for="comp_pros_{{ i }}">Артықшылығы</label>
+            <input id="comp_pros_{{ i }}" name="comp_pros_{{ i }}" type="text" maxlength="400" required value="{{ c.get('pros', '') }}"></div>
+          <div><label for="comp_cons_{{ i }}">Әлсіздігі</label>
+            <input id="comp_cons_{{ i }}" name="comp_cons_{{ i }}" type="text" maxlength="400" required value="{{ c.get('cons', '') }}"></div>
+        </div>
+      </div>
+    </fieldset>
+    {% endfor %}
+
+    <h3 style="margin-bottom:0">Нарық көлемі (жылдық, АҚШ доллары)</h3>
+    <div class="row row3">">
+      <div><label for="tam_usd">TAM <span class="req">*</span></label>
+        <input id="tam_usd" name="tam_usd" type="text" inputmode="numeric" required value="{{ v.get('tam_usd', '') }}"></div>
+      <div><label for="sam_usd">SAM <span class="req">*</span></label>
+        <input id="sam_usd" name="sam_usd" type="text" inputmode="numeric" required value="{{ v.get('sam_usd', '') }}"></div>
+      <div><label for="som_usd">SOM <span class="req">*</span></label>
+        <input id="som_usd" name="som_usd" type="text" inputmode="numeric" required value="{{ v.get('som_usd', '') }}"></div>
+    </div>
+    <div>
+      <label for="sizing_notes">Есептеу тәсілі, дереккөз және жыл <span class="req">*</span></label>
+      <textarea id="sizing_notes" name="sizing_notes" rows="4" required>{{ v.get('sizing_notes', '') }}</textarea>
+      <div class="hint">TAM ≥ SAM ≥ SOM. Болжамдарыңызды (assumption) ашық жазыңыз.</div>
+    </div>
+
+    <h3 style="margin-bottom:0">MVP қорытындысы</h3>
+    <div>
+      <label for="mvp_decision">Шешім <span class="req">*</span></label>
+      <select id="mvp_decision" name="mvp_decision" required>
+        {% for key, label in decisions.items() %}
+          <option value="{{ key }}" {% if v.get('mvp_decision') == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="mvp_metric">Келесі итерация метрикасы <span class="req">*</span></label>
+      <input id="mvp_metric" name="mvp_metric" type="text" maxlength="300" required value="{{ v.get('mvp_metric', '') }}">
+      <div class="hint">Өлшенетін болсын, мысалы: «2 аптада 30 тіркелу және 10 жасалған маршрут».</div>
+    </div>
+    <div>
+      <label for="mvp_conclusion">Қорытынды негіздемесі <span class="req">*</span></label>
+      <textarea id="mvp_conclusion" name="mvp_conclusion" rows="5" required>{{ v.get('mvp_conclusion', '') }}</textarea>
+    </div>
+
+    <div class="hero-actions" style="margin-top:0">
+      <button type="submit">Primary-ге сақтау</button>
+      {% if project %}<a class="btn btn-ghost" href="{{ url_for('admin_project') }}">Бас тарту</a>{% endif %}
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

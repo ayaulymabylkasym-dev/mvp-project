@@ -101,3 +101,99 @@ docker compose ps                       # web қайтадан healthy
 - web және PostgreSQL порттары host интерфейсіне жарияланбаған.
 - `X-Forwarded-For` және `X-Forwarded-Proto` қосымшаға беріледі (Flask-та `ProxyFix`).
 - Өндірістік ортада self-signed сертификаттың орнына сенімді CA сертификаты қолданылады.
+## 9. Лаб 13: жоба паспорты және Cloudflare Quick Tunnel
+
+### 9.1. Жоба паспорты кестесін құру (migration)
+
+`/admin/project` беті `project_profile` кестесін қолданады. Дерекқор томы бұрыннан бар болса, кестені
+қолмен қолдану керек (Primary-де орындалады, standby-ға репликация арқылы өзі көшеді):
+
+```bash
+docker compose cp migrations/001_project_profile.sql postgres_primary:/tmp/001.sql
+docker compose exec postgres_primary psql -U appuser -d projectdb -f /tmp/001.sql
+```
+
+Тексеру (кесте standby-да да көрінеді):
+
+```bash
+docker compose exec postgres_standby psql -U appuser -d projectdb -c "\d project_profile"
+```
+
+### 9.2. Жоба паспортын толтыру
+
+1. `https://lab.local` сайтына `.env` ішіндегі `ADMIN_EMAIL` және `ADMIN_PASSWORD` мәндерімен админ ретінде кіріңіз.
+2. Админ панелінен **Жоба паспорты** бетін ашыңыз (`/admin/project`).
+3. Формаға жоба сипаттамасын, нарық талдауын (дереккөз сілтемесі мен жылымен), үш бәсекелесті, TAM/SAM/SOM
+   мәнін және MVP қорытындысын (build / pivot / stop) енгізіп, сақтаңыз.
+
+Бетке тек `admin` рөлі қол жеткізе алады: кірмеген пайдаланушы кіру бетіне бағытталады,
+қарапайым `user` рөлі `403` жауабын алады.
+
+### 9.3. Cloudflare Quick Tunnel арқылы жариялау
+
+Сайт VPS сатып алмай, уақытша HTTPS сілтемесімен интернетке шығады. Cloudflare аккаунты, домен және қоғамдық IP
+керек емес. `cloudflared` жеке контейнер ретінде Nginx-тің ішкі `8080` портына қосылады.
+`8080` порты host-қа жарияланбайды.
+
+Архитектура:
+
+```
+Интернет → trycloudflare.com HTTPS → cloudflared → Nginx → web / web_replica → PostgreSQL primary ⇒ standby
+```
+
+Іске қосу:
+
+```bash
+docker compose config
+docker compose up -d --build
+docker compose restart nginx
+docker compose exec nginx nginx -t
+docker compose ps
+```
+
+Туннель сілтемесін логтан алу:
+
+```bash
+docker compose logs cloudflared --tail=50
+```
+
+Логтан `https://...trycloudflare.com` түріндегі сілтемені көшіріп алыңыз.
+
+### 9.4. Сыртқы құрылғыдан тексеру
+
+```bash
+curl -I https://RANDOM.trycloudflare.com
+curl https://RANDOM.trycloudflare.com/health
+```
+
+Содан кейін сілтемені телефонда **мобильді интернетпен** (Wi-Fi-сыз) ашып, басты бетті және `/health`
+жұмысын тексеріңіз. `/health` жауабында `primary.in_recovery = false`, `standby.in_recovery = true`
+және репликация күйі `streaming` болуы керек.
+
+### 9.5. Failover сынағы (туннель арқылы)
+
+```bash
+docker compose stop web
+curl -I https://RANDOM.trycloudflare.com
+docker compose logs --tail=50 nginx
+docker compose start web
+docker compose ps
+```
+
+`web` тоқтаған кезде сайт `web_replica` арқылы ашылуын жалғастырады. Бірінші сұраныста Nginx тоқтаған
+серверді анықтағанша (`proxy_connect_timeout 3s`) шамамен 3 секунд кідіріс болуы мүмкін, содан кейін
+сұраныс автоматты түрде `web_replica` контейнеріне қайта жіберіледі.
+
+### 9.6. Туннельді тоқтату және шектеулер
+
+Демонстрациядан кейін туннельді тоқтатыңыз:
+
+```bash
+docker compose stop cloudflared
+```
+
+- Сілтеме уақытша: `cloudflared` қайта іске қосылғанда өзгереді, компьютер өшсе немесе туннель тоқтаса жоғалады.
+- Сілтемені білетін кез келген адам сайтты аша алады. Админ беті login және role тексеруімен қорғалған.
+- PostgreSQL порты ешқашан жарияланбайды.
+- Тұрақты жариялау үшін VPS немесе тегін cloud tier, өз домені және Let's Encrypt сертификаты не
+  Cloudflare named tunnel қолданылады.
